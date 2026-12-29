@@ -27,18 +27,19 @@ def _find_repo_root(start: Path | None = None) -> Path:
         if resolved not in candidates:
             candidates.append(resolved)
 
-    add(current)
-    add(Path.cwd())
     if raw := os.getenv("HYPERVISOR_REPO_ROOT"):
         add(Path(raw))
+    add(current)
+    add(current.parent)
+    add(Path.cwd())
     for base in (current, Path.cwd(), *current.parents):
         add(base / "hypervisor")
         add(base / "wronai" / "hypervisor")
 
     for path in candidates:
-        if (path / "contracts").is_dir() and (path / "schemas").is_dir():
-            return path
         if (path / _CONFIG_NAME).exists():
+            return path
+        if (path / "contracts").is_dir() and (path / "schemas").is_dir():
             return path
     return Path.cwd()
 
