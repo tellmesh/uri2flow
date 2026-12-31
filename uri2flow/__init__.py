@@ -2,9 +2,11 @@
 from .expander import expand_flow
 from .parser import load_flow, parse_flow
 from .models import FlowDocument, FlowStep
+from .resolver import AmbiguousOperationError
 from .validator import validate_expanded_flow, validate_flow_document
 
 __all__ = [
+    "AmbiguousOperationError",
     "expand_flow",
     "load_flow",
     "parse_flow",

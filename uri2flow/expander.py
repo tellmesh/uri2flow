@@ -7,19 +7,24 @@ import yaml
 
 from .models import FlowDocument, FlowStep
 from .parser import load_flow, parse_flow
-from .resolver import default_operation_for_uri
+from .resolver import resolve_step_operation
 from .utils import node_id_from_uri
 
 
 def _node_from_step(step: FlowStep, previous_id: str | None, used: set[str]) -> dict[str, Any]:
-    defaults = default_operation_for_uri(step.uri)
+    resolved = resolve_step_operation(
+        uri=step.uri,
+        operation=step.operation,
+        kind=step.kind,
+        step_id=step.id,
+    )
     node_id = step.id or node_id_from_uri(step.uri, used)
     depends_on = step.after or ([previous_id] if previous_id else [])
     node: dict[str, Any] = {
         "id": node_id,
         "uri": step.uri,
-        "operation": step.operation or defaults.operation,
-        "kind": step.kind or defaults.kind,
+        "operation": resolved.operation,
+        "kind": resolved.kind,
     }
     if step.payload:
         node["payload"] = step.payload
@@ -27,7 +32,7 @@ def _node_from_step(step: FlowStep, previous_id: str | None, used: set[str]) -> 
         node["depends_on"] = depends_on
     if step.condition:
         node["condition"] = {"if": step.condition} if isinstance(step.condition, str) else step.condition
-    if defaults.requires_approval:
+    if resolved.requires_approval:
         node["requires_approval"] = True
     return node
 

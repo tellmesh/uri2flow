@@ -63,10 +63,8 @@ spec:
       kind: command
       requires_approval: true
 
-  fallback:
-    operation: query
-    kind: query
-    requires_approval: false
+  # No silent fallback to query: unmatched URIs must declare explicit operation/kind
+  # or carry exactly one '/query/' or '/command/' path segment.
 
   patterns:
     - match: hypervisor://local/{agent}/run
