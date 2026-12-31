@@ -133,6 +133,10 @@ spec:
       operation: extract_dom
       kind: query
 
+    - match: screen://*/monitor/*/query/frame
+      operation: read
+      kind: query
+
     - match: screen://*
       operation: observe
       kind: query
@@ -201,12 +205,3 @@ spec:
       operation: query
       kind: command
       requires_approval: true
-
-    - match: screen://*
-      operation: capture
-      kind: command
-      requires_approval: true
-
-    - match: screen://*/monitor/*/query/frame
-      operation: read
-      kind: query

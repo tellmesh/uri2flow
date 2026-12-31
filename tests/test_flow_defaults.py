@@ -47,6 +47,22 @@ def test_pattern_match_screen_observe():
     assert defaults.kind == "query"
 
 
+def test_specific_screen_frame_pattern_not_shadowed_and_no_duplicates(monkeypatch):
+    import yaml
+
+    monkeypatch.delenv("HYPERVISOR_REPO_ROOT", raising=False)
+    clear_defaults_cache()
+    cfg_path = Path(__file__).resolve().parents[1] / "config" / "flow_defaults.uri.yaml"
+    data = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+    patterns = [item["match"] for item in data["spec"]["patterns"]]
+    assert len(patterns) == len(set(patterns)), f"Duplicate pattern(s): {patterns}"
+
+    frame = default_operation_for_uri("screen://local/monitor/0/query/frame")
+    assert frame.operation == "read"
+    assert frame.kind == "query"
+    assert frame.requires_approval is False
+
+
 def test_pattern_match_input_type():
     defaults = default_operation_for_uri("input://keyboard/main")
     assert defaults.operation == "type"
