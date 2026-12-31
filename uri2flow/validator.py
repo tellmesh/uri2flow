@@ -48,7 +48,7 @@ def validate_flow(path: str | Path) -> list[str]:
         "do": [],
     }
     for step in flow.steps:
-        if step.id or step.after or step.condition or step.payload:
+        if step.id or step.after or step.condition or step.payload or step.operation or step.kind:
             item: dict[str, Any] = {"uri": step.uri}
             if step.id:
                 item["id"] = step.id
@@ -58,7 +58,11 @@ def validate_flow(path: str | Path) -> list[str]:
                 item["after"] = step.after[0] if len(step.after) == 1 else step.after
             if step.condition:
                 item["if"] = step.condition
+            if step.operation:
+                item["operation"] = step.operation
+            if step.kind:
+                item["kind"] = step.kind
             data["do"].append(item)
         else:
             data["do"].append(step.uri)
-    return validate_flow_document(data)
+    return validate_expanded_flow(data)

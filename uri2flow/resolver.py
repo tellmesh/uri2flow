@@ -13,6 +13,11 @@ import yaml
 from uri3.config.uri_yaml import unwrap_uri_yaml_document
 
 _CONFIG_NAME = "config/flow_defaults.uri.yaml"
+ALLOWED_KINDS = frozenset({"query", "command"})
+
+
+class AmbiguousOperationError(ValueError):
+    """Raised when a URI flow step has no unambiguous operation/kind classification."""
 
 
 def _find_repo_root(start: Path | None = None) -> Path:
@@ -78,10 +83,26 @@ def _load_flow_defaults_config() -> dict[str, Any]:
     return unwrap_uri_yaml_document(data)
 
 
+def _explicit_segment_kind(uri: str) -> str | None:
+    """Return 'query' or 'command' only when exactly one appears as a URI path segment."""
+    segments = {seg.lower() for seg in urlparse(uri).path.split("/") if seg}
+    has_query = "query" in segments
+    has_command = "command" in segments
+    if has_query == has_command:
+        return None
+    return "query" if has_query else "command"
+
+
 def _defaults_from_entry(entry: dict[str, Any]) -> OperationDefaults:
+    operation = entry.get("operation")
+    kind = entry.get("kind")
+    if not operation or kind not in ALLOWED_KINDS:
+        raise AmbiguousOperationError(
+            f"Incomplete flow default entry: operation={operation!r}, kind={kind!r}"
+        )
     return OperationDefaults(
-        operation=str(entry.get("operation") or "resolve"),
-        kind=str(entry.get("kind") or "query"),
+        operation=str(operation),
+        kind=str(kind),
         requires_approval=bool(entry.get("requires_approval", False)),
     )
 
@@ -103,25 +124,70 @@ def _defaults_from_patterns(uri: str) -> OperationDefaults | None:
     return None
 
 
-def _fallback_defaults() -> OperationDefaults:
-    entry = _load_flow_defaults_config().get("fallback") or {}
-    if isinstance(entry, dict) and entry:
-        return _defaults_from_entry(entry)
-    return OperationDefaults("resolve", "query", False)
-
-
-def default_operation_for_uri(uri: str) -> OperationDefaults:
-    """Resolve default operation/kind from config/flow_defaults.uri.yaml."""
+def lookup_configured_defaults(uri: str) -> OperationDefaults | None:
+    """Return matching pattern or scheme default from config, or None when unmatched."""
     matched = _defaults_from_patterns(uri)
     if matched is not None:
         return matched
 
     scheme = urlparse(uri).scheme
-    scheme_defaults = _defaults_from_scheme(scheme)
-    if scheme_defaults is not None:
-        return scheme_defaults
+    return _defaults_from_scheme(scheme)
 
-    return _fallback_defaults()
+
+def default_operation_for_uri(uri: str) -> OperationDefaults:
+    """Resolve operation/kind fail-closed without defaulting unknown URIs to query."""
+    matched = lookup_configured_defaults(uri)
+    if matched is not None:
+        return matched
+
+    segment_kind = _explicit_segment_kind(uri)
+    if segment_kind is not None:
+        return OperationDefaults(
+            operation=segment_kind,
+            kind=segment_kind,
+            requires_approval=(segment_kind == "command"),
+        )
+
+    raise AmbiguousOperationError(
+        f"Ambiguous operation type for URI {uri!r}: declare explicit 'operation' and "
+        "'kind' ('query' or 'command'), configure a flow default, or encode exactly one "
+        "'/query/' or '/command/' path segment."
+    )
+
+
+def resolve_step_operation(
+    *,
+    uri: str,
+    operation: str | None = None,
+    kind: str | None = None,
+    step_id: str | None = None,
+) -> OperationDefaults:
+    """Resolve a flow step's operation/kind fail-closed before building a graph node."""
+    label = f"step {step_id!r} ({uri!r})" if step_id else repr(uri)
+    if kind is not None and kind not in ALLOWED_KINDS:
+        raise AmbiguousOperationError(
+            f"Unsupported kind {kind!r} for {label}; expected 'query' or 'command'."
+        )
+    if operation is not None and kind is not None:
+        matched = lookup_configured_defaults(uri)
+        return OperationDefaults(
+            operation=operation,
+            kind=kind,
+            requires_approval=bool(matched.requires_approval if matched is not None else False),
+        )
+    try:
+        inferred = default_operation_for_uri(uri)
+    except AmbiguousOperationError as exc:
+        raise AmbiguousOperationError(
+            f"Cannot infer unambiguous operation/kind for {label}: "
+            f"got operation={operation!r}, kind={kind!r}. Declare both explicitly or "
+            "encode exactly one '/query/' or '/command/' path segment."
+        ) from exc
+    return OperationDefaults(
+        operation=operation or inferred.operation,
+        kind=kind or inferred.kind,
+        requires_approval=inferred.requires_approval,
+    )
 
 
 def clear_defaults_cache() -> None:

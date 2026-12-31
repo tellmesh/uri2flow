@@ -2,6 +2,9 @@
 
 from pathlib import Path
 
+import pytest
+
+from uri2flow import AmbiguousOperationError, expand_flow
 from uri2flow.resolver import (
     _find_repo_root,
     clear_defaults_cache,
@@ -57,10 +60,52 @@ def test_scheme_default_for_http():
     assert defaults.kind == "query"
 
 
-def test_fallback_for_unknown_scheme():
-    defaults = default_operation_for_uri("custom://resource/action")
-    assert defaults.operation == "query"
-    assert defaults.kind == "query"
+def test_unknown_scheme_fails_closed_instead_of_defaulting_to_query():
+    with pytest.raises(AmbiguousOperationError, match="Ambiguous operation type"):
+        default_operation_for_uri("custom://resource/action")
+    with pytest.raises(AmbiguousOperationError, match="order-create"):
+        default_operation_for_uri("proc://fabless/prototype/order-create/v1")
+
+
+def test_unambiguous_query_and_command_path_segments_resolve():
+    cmd = default_operation_for_uri("proc://fabless/prototype/command/order-create")
+    assert cmd.operation == "command"
+    assert cmd.kind == "command"
+    assert cmd.requires_approval is True
+
+    qry = default_operation_for_uri("proc://fabless/prototype/query/catalog")
+    assert qry.operation == "query"
+    assert qry.kind == "query"
+    assert qry.requires_approval is False
+
+    with pytest.raises(AmbiguousOperationError):
+        default_operation_for_uri("proc://fabless/prototype/query/command/ambiguous")
+
+
+def test_expand_flow_rejects_ambiguous_create_order_before_graph_output():
+    for bad_step in (
+        {"id": "create_order", "uri": "proc://fabless/prototype/order-create/v1"},
+        {"id": "create_order", "uri": "proc://fabless/prototype/order-create/v1", "operation": "create_order"},
+        {"id": "create_order", "uri": "proc://fabless/prototype/order-create/v1", "kind": "command"},
+        {"id": "create_order", "uri": "proc://fabless/prototype/order-create/v1", "operation": "create_order", "kind": "unknown"},
+    ):
+        with pytest.raises(AmbiguousOperationError):
+            expand_flow({"flow": {"id": "ambiguous-order"}, "do": [bad_step]})
+
+
+def test_expand_flow_accepts_explicit_command_classification():
+    graph = expand_flow({
+        "flow": {"id": "explicit-order"},
+        "do": [{
+            "id": "create_order",
+            "uri": "proc://fabless/prototype/order-create/v1",
+            "operation": "order.create",
+            "kind": "command",
+        }],
+    })
+    node, = graph["graph"]["nodes"]
+    assert node["operation"] == "order.create"
+    assert node["kind"] == "command"
 
 
 def test_loads_repo_flow_defaults_independent_of_cwd(monkeypatch, tmp_path: Path):
@@ -71,7 +116,9 @@ def test_loads_repo_flow_defaults_independent_of_cwd(monkeypatch, tmp_path: Path
     expected_root = Path(__file__).resolve().parents[1]
     assert repo_root == expected_root
     assert (repo_root / "config" / "flow_defaults.uri.yaml").is_file()
-    defaults = default_operation_for_uri("custom://resource/action")
-    assert defaults.operation == "query"
+    defaults = default_operation_for_uri("http://localhost:8101/health")
+    assert defaults.operation == "read"
     assert defaults.kind == "query"
     assert defaults.requires_approval is False
+    with pytest.raises(AmbiguousOperationError):
+        default_operation_for_uri("custom://resource/action")
