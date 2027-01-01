@@ -238,11 +238,77 @@ def test_cli_project_registry_json(tmp_path: Path, capsys: pytest.CaptureFixture
     assert len(payload["graph"]["nodes"]) == 2
 
 
-def test_real_sibling_registry_manifests_parity() -> None:
-    reg_path = Path("/home/tom/github/wellmanifest/registry/examples/generated/soa-services.json")
-    flow_path = Path("/home/tom/github/cotutorial/registry/packages/registry-flow/flows/tickets.json")
-    if not (reg_path.is_file() and flow_path.is_file()):
-        pytest.skip("sibling wellmanifest/registry or cotutorial/registry checkout unavailable")
+def test_registry_flow_04_and_soa_envelope_contract_parity(tmp_path: Path) -> None:
+    """Self-contained parity check matching wellmanifest/registry SOA_CATALOG_V1 and Registry Flow 0.4."""
+    reg_payload = {
+        "schema": "wellmanifest.registry/projection/v1",
+        "projection_id": "SOA_CATALOG_V1",
+        "target_schema": "wellmanifest.scope/service-catalog/v1",
+        "authority": "catalog_only_no_execution_grant",
+        "grants_execution_authority": False,
+        "source_dsl": "ecosystem.registry.policy",
+        "spec_sha256": "sha256:47e811db84091ff4da0021f2c37f40e6cb63defaf29181ccb47b1eddd2f2eb43",
+        "generated_by": "wellmanifest-registry/0.1.0",
+        "ttl": None,
+        "entry_count": 1,
+        "entries": [
+            {
+                "id": "control-panel",
+                "name": "Control Panel",
+                "uri": "service://subactor.com/subactor/platform/prod/control",
+                "scope_uri": "service://subactor.com/subactor/platform/prod/control",
+                "endpoint_url": "https://control.subactor.com/health",
+                "health_path": "/health",
+                "environment": "production",
+                "credential_mode": "ref",
+                "credential_refs": ["mtls:vault:subactor-control-mtls"],
+                "source_id": "SOA_SERVICES",
+                "source_kind": "soa-service",
+                "source_path": "fixtures/soa/service-health.json",
+                "content_sha256": "sha256:f5bb65e882bbced33372f7422720fffff8f766ead835b3b68c7ab99230fb22ae",
+                "effects": ["read"],
+            }
+        ],
+    }
+    flow_payload = {
+        "id": "tickets",
+        "nodes": [
+            {
+                "ref": "urn:cotutorial:atlas:integrity",
+                "pin": "sha256:54f59e94080050119da8627efddf0a28bf1ac62a62fb24c4a8c4d9d956c8f8dc",
+                "gate": "evidence-required",
+                "depends_on": [],
+            },
+            {
+                "ref": "urn:cotutorial:atlas:inventory",
+                "pin": "sha256:15d4a8223ce59c872bf81dd1ae0a187cd1b39c27ed6c00daff116928e4cccd7f",
+                "gate": "evidence-required",
+                "depends_on": ["urn:cotutorial:atlas:integrity"],
+            },
+            {
+                "ref": "urn:cotutorial:atlas:history",
+                "pin": "sha256:55b5dd39844126dc994b69d35aaeb2322205d97ef006dc99767c560a32d9341f",
+                "gate": "evidence-required",
+                "depends_on": ["urn:cotutorial:atlas:inventory"],
+            },
+            {
+                "ref": "urn:cotutorial:atlas:ticket-reconciliation",
+                "pin": "sha256:f1c16cb460d8c0a0775d0b3852c1b6618f5a77eeb55fb4181c6959d31618ed4a",
+                "gate": "evidence-required",
+                "depends_on": ["urn:cotutorial:atlas:history"],
+            },
+            {
+                "ref": "urn:cotutorial:atlas:result-gaps",
+                "pin": "sha256:02c5e48c8f3f479597409fa164555be6cf9fdb726bbd1494dbe39341c43c1c2b",
+                "gate": "evidence-required",
+                "depends_on": ["urn:cotutorial:atlas:ticket-reconciliation"],
+            },
+        ],
+    }
+    reg_path = tmp_path / "soa-services.json"
+    flow_path = tmp_path / "tickets.json"
+    reg_path.write_text(json.dumps(reg_payload), encoding="utf-8")
+    flow_path.write_text(json.dumps(flow_payload), encoding="utf-8")
 
     projected = load_and_project_two_node_flow(
         registry_projection_path=reg_path,
@@ -252,6 +318,13 @@ def test_real_sibling_registry_manifests_parity() -> None:
     assert projected["production_gate"] == "HOLD"
     assert projected["registry_sources"]["flow_id"] == "tickets"
     assert len(projected["graph"]["nodes"]) == 5
+    assert [n["ref"] for n in projected["graph"]["nodes"]] == [
+        "urn:cotutorial:atlas:integrity",
+        "urn:cotutorial:atlas:inventory",
+        "urn:cotutorial:atlas:history",
+        "urn:cotutorial:atlas:ticket-reconciliation",
+        "urn:cotutorial:atlas:result-gaps",
+    ]
     assert {n["target_node"] for n in projected["graph"]["nodes"]} == {"nvidia", "heyasa-mini-pc"}
     exported = project_to_io_contract(projected)
     assert exported["executed_on_export"] is False

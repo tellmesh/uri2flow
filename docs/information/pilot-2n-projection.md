@@ -71,7 +71,7 @@ Powiązany ticket: `PLF-44698` (`PILOT-2N-02`, [tellmesh/uri2flow#9](https://git
 ## Ograniczenia
 
 - Projekcja nie wykonuje operacji, nie wysyła komunikatów na `URI Bus`, nie zapisuje do `URTLog` i nie uruchamia `URI Reactor`.
-- Test parzystości z rzeczywistymi plikami `wellmanifest/registry` i `cotutorial/registry` jest pomijany (`pytest.skip`), gdy w środowisku CI brak sąsiednich checkoutów.
+- Testy parzystości w repozytorium działają wyłącznie na wbudowanych, samowystarczalnych fiksturach odpowiadających schematom `wellmanifest/registry` (`SOA_CATALOG_V1`) i `cotutorial/registry` (`flows/tickets.json`), bez zależności od zewnętrznych ścieżek hosta.
 - Bramki pozostają bez zmian: `production_gate: HOLD`, `wellmanifest_conformance: INCOMPLETE`, `distributed_services: UNKNOWN`, `authority: false`.
 - Wcześniejsze ustalenia repozytorium (`DOCS_ADOPTION` — brak `.governance/docs.json`, brak `.governance/manifest.lock.json`) wykraczają poza zakres tego ticketu.
 
